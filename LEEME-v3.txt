@@ -1,0 +1,36 @@
+EduQuiz IA - v3 "Prueba corregida" (06-12-2026)
+================================================
+
+QUÉ CAMBIA
+- La IA ya no está en la página: va por la función api/ia.js del servidor (claves solo en Vercel).
+- Proveedor principal: DeepSeek. Respaldo opcional: OpenRouter y Anthropic (si tienen clave).
+- Se eliminó la foto del cuaderno (solo texto: no circulan imágenes de alumnos).
+- Diseño nuevo "Prueba corregida": hoja blanca, tinta y lápiz rojo; nota chilena 1,0 a 7,0 (60 % de exigencia).
+- Las preguntas de desarrollo ahora suman puntaje (0 a 5 = 0 a 1 punto).
+- Invitados: sesión anónima de Firebase, sin historial. Límite: 40 consultas/hora (invitados 20).
+- Fuentes instaladas en el proyecto (ya no se cargan desde Google).
+
+ARCHIVOS (copiar sobre C:\Users\HP\eduquiz respetando carpetas)
+  api\ia.js  src\App.jsx  src\index.css  src\main.jsx  index.html
+  public\favicon.svg  public\manifest.json  package.json  package-lock.json
+  vercel.json  .gitignore  .env.example
+
+PASOS
+1) Firebase > Authentication > Método de acceso > Anónimo > Habilitar > Guardar.
+2) Vercel > Settings > Environment Variables (SIN prefijo VITE_):
+     DEEPSEEK_API_KEY   = tu clave de platform.deepseek.com   (obligatoria)
+     ANTHROPIC_API_KEY  = clave nueva "eduquiz-servidor"       (opcional, respaldo)
+     OPENROUTER_API_KEY = clave de openrouter.ai               (opcional, respaldo)
+   Borrar: VITE_ANTHROPIC_KEY
+3) En la terminal, dentro de C:\Users\HP\eduquiz:
+     git status                (si ya muestra cambios ANTES de copiar, avisar)
+     (copiar los archivos del ZIP y reemplazar)
+     git rm --cached .env
+     npm install
+     git add .
+     git commit -m "v3 diseño prueba corregida + IA segura con DeepSeek"
+     git push origin main
+4) Esperar "Ready" en Vercel, abrir en incógnito y hacer una prueba completa.
+
+Modelos (cambiables con variables, sin tocar código):
+  MODELO_DEEPSEEK=deepseek-flash   MODELO_ANTHROPIC_RAPIDO / _EXPERTO   MODELO_OPENROUTER_RAPIDO / _EXPERTO
