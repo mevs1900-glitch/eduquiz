@@ -1,16 +1,37 @@
-# React + Vite
+# EduQuiz IA
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Pruebas hechas con IA a partir de tu propia materia: sube una guía, un libro (hasta 100 páginas por prueba), una foto del cuaderno, o escribe solo el tema. EduQuiz arma preguntas de alternativas y de desarrollo, las corrige y pone nota chilena de 1,0 a 7,0.
 
-Currently, two official plugins are available:
+Publicada en: https://eduquiz-six.vercel.app · Creada por Manu.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Cómo funciona
+- **Entrada:** solo con Google. Cada cuenta nueva queda "en revisión" hasta que el administrador (mevs1900@gmail.com) la aprueba en el menú **Usuarios**.
+- **IA:** la función `api/ia.js` (servidor de Vercel) guarda las claves y solo responde a cuentas aprobadas. Proveedor principal: DeepSeek; respaldo opcional: OpenRouter o Anthropic si tienen clave.
+- **Archivos:** PDF, Word (.docx), TXT y fotos se leen en el dispositivo del usuario (`src/archivos.js`). A la IA solo llega el texto.
+- **Notas:** se guardan en el navegador de cada persona.
 
-## React Compiler
+## Qué archivo editar
+| Quiero cambiar… | Archivo |
+|---|---|
+| Textos, pantallas y botones | `src/App.jsx` |
+| Colores, letras y espacios | `src/index.css` (variables al inicio) |
+| Preguntas que pide la IA, límites, modelos | `api/ia.js` |
+| Lectura de PDF, Word y fotos | `src/archivos.js` |
+| Correo del administrador | `src/acceso.js`, `api/ia.js` y `firestore.rules` (los tres) |
+| Reglas de seguridad de la base de datos | `firestore.rules` (se pegan en Firebase → Firestore → Reglas) |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Variables en Vercel (Settings → Environment Variables), sin prefijo VITE_
+| Variable | Uso |
+|---|---|
+| `DEEPSEEK_API_KEY` | Obligatoria. Clave de platform.deepseek.com (cuenta mevs1900). |
+| `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY` | Opcionales, solo como respaldo. |
+| `MODELO_DEEPSEEK`, `LIMITE_POR_HORA` | Opcionales (por defecto: deepseek-flash y 40 consultas por hora por persona). |
 
-## Expanding the ESLint configuration
+## Cuentas (sin contraseñas)
+GitHub y Vercel: mevs1900-glitch · Firebase/Google Cloud: proyecto eduquizproIA (mevs1900@gmail.com) · DeepSeek: mevs1900@gmail.com.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Para trabajar en el computador
+```
+npm install
+npm run dev
+```

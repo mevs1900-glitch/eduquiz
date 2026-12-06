@@ -22,6 +22,7 @@
   --mano: "Caveat", "Segoe Print", cursive;
   --radio: 999px;
   --margen: 20px;
+  color-scheme: light; /* evita que iOS/Android pinten los campos en modo oscuro */
 }
 @media (min-width: 720px) { :root { --margen: 32px; } }
 
@@ -30,6 +31,7 @@ html { -webkit-text-size-adjust: 100%; }
 html, body { max-width: 100%; overflow-x: hidden; }
 body {
   margin: 0;
+  -webkit-tap-highlight-color: transparent;
   background: var(--papel);
   color: var(--tinta);
   font-family: var(--letra);
@@ -46,7 +48,8 @@ img { max-width: 100%; }
 .eq-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- Marco ---------- */
-.eq-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding-inline: var(--margen); }
+.eq-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding-left: max(var(--margen), env(safe-area-inset-left)); padding-right: max(var(--margen), env(safe-area-inset-right)); }
+@media (min-width: 1680px) { .eq-wrap { max-width: 1360px; } body { font-size: 19px; } }
 .eq-app { min-height: 100dvh; display: flex; flex-direction: column; }
 .eq-app > main { flex: 1; }
 .eq-pagina { padding-block: 48px 96px; }
@@ -139,7 +142,7 @@ img { max-width: 100%; }
 }
 button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-op:disabled { cursor: default; color: var(--tinta); }
-.eq-op-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.eq-op-texto { flex: 1; min-width: 0; overflow-wrap: break-word; word-break: normal; hyphens: auto; }
 .eq-burbuja {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--tinta); background: var(--hoja);
@@ -164,11 +167,13 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-lista { display: grid; gap: 4px; }
 .eq-lista-fila { display: flex; align-items: center; gap: 24px; background: var(--hoja); padding: 18px 24px; }
 .eq-lista-texto { flex: 1; min-width: 0; }
-.eq-lista-tema { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.eq-lista-texto .eq-chico { overflow-wrap: anywhere; } /* correos largos */
+.eq-lista-tema { font-size: 20px; font-weight: 600; overflow-wrap: break-word; }
 .eq-nota-local { margin-top: 24px; }
 
 /* ---------- Crear prueba ---------- */
 .eq-crear { display: grid; gap: 40px; align-items: start; }
+.eq-crear > *, .eq-inicio > *, .eq-resultado > *, .eq-entrada-grid > * { min-width: 0; }
 @media (min-width: 960px) { .eq-crear { grid-template-columns: 1.25fr 0.75fr; gap: 56px; } }
 .eq-area {
   display: block; width: 100%; margin-top: 32px; padding: 20px; border: 0; border-radius: 0;
@@ -209,6 +214,22 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-etiqueta-area + .eq-area { margin-top: 8px; }
 .eq-link-chico { font-size: 15px; min-height: 0; padding: 0; }
 
+/* ---------- Elegir páginas de un PDF y modo tema ---------- */
+.eq-rango { display: grid; gap: 12px; }
+.eq-rango-titulo { font-weight: 700; font-size: 18px; }
+.eq-rango-campos { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.eq-rango-campos label { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.eq-rango-campos input, .eq-tema select {
+  min-height: 48px; font-size: 18px; border: 0; border-radius: 0; background: var(--papel); color: var(--tinta);
+  box-shadow: inset 0 0 0 2px var(--tono-2);
+}
+.eq-rango-campos input { width: 96px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
+.eq-rango-campos input:focus, .eq-tema select:focus { outline: none; box-shadow: inset 0 0 0 3px var(--tinta); }
+.eq-acciones-chicas { margin-top: 8px; }
+.eq-tema { margin-top: 24px; background: var(--aviso-suave); color: var(--aviso); padding: 20px; display: grid; gap: 16px; font-size: 17px; }
+.eq-tema-curso { display: grid; gap: 8px; color: var(--tinta); font-weight: 600; }
+.eq-tema select { width: 100%; max-width: 360px; padding: 8px 12px; font-weight: 400; background: var(--hoja); }
+
 /* ---------- Acceso y usuarios ---------- */
 .eq-acceso { max-width: 880px; }
 .eq-pestanas { display: inline-flex; flex-wrap: wrap; gap: 4px; background: var(--tono); border-radius: var(--radio); padding: 4px; margin-bottom: 24px; }
@@ -239,7 +260,7 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-barra-avance { height: 8px; background: var(--tono); margin-top: 8px; }
 .eq-barra-avance span { display: block; height: 100%; background: var(--tinta); transition: width 500ms cubic-bezier(.2,.8,.2,1); }
 .eq-pregunta { margin-top: 32px; }
-.eq-pregunta-texto { margin-top: 16px; font-size: clamp(24px, 2.6vw, 32px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; text-wrap: pretty; }
+.eq-pregunta-texto { overflow-wrap: break-word; hyphens: auto; margin-top: 16px; font-size: clamp(24px, 2.6vw, 32px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; text-wrap: pretty; }
 .eq-dev .eq-btn { margin-top: 16px; }
 .eq-base { margin-top: 24px; }
 .eq-pasos { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
@@ -264,21 +285,23 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 @media (min-width: 600px) { .eq-temas { grid-template-columns: 1fr 1fr; } }
 
 .eq-revision { margin-top: 32px; display: grid; gap: 4px; }
+.eq-revision > *, .eq-lista > *, .eq-ops > *, .eq-crear-panel > * { min-width: 0; }
+.eq-det-cuerpo { overflow-wrap: break-word; }
 .eq-det { background: var(--hoja); }
 .eq-det summary { display: flex; align-items: center; gap: 16px; padding: 16px 24px; cursor: pointer; list-style: none; min-height: 64px; }
 .eq-det summary::-webkit-details-marker { display: none; }
 .eq-det summary:hover { background: #fafaf8; }
-.eq-det-preg { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.eq-det-preg { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
 .eq-det-cuerpo { padding: 0 24px 24px 96px; display: grid; gap: 8px; font-size: 17px; }
 @media (max-width: 560px) { .eq-det-cuerpo { padding-left: 24px; } }
 
 /* ---------- Pie ---------- */
-.eq-pie { padding-block: 64px 48px; }
+.eq-pie { padding-block: 64px calc(48px + env(safe-area-inset-bottom)); }
 .eq-pie-nombre { font-size: clamp(72px, 20.5vw, 268px); font-weight: 700; letter-spacing: -0.06em; line-height: 0.85; color: var(--tono-2); }
 .eq-pie p + p { margin-top: 16px; font-size: 15px; }
 
 /* ---------- Aviso flotante ---------- */
-.eq-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: calc(100% - 40px); background: var(--tinta); color: #fff; padding: 14px 20px; font-size: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.25); animation: eq-toast 220ms ease both; }
+.eq-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; max-width: calc(100% - 40px); background: var(--tinta); color: #fff; padding: 14px 20px; font-size: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.25); animation: eq-toast 220ms ease both; }
 @keyframes eq-toast { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .eq-toast-err { background: var(--rojo-oscuro); }
 
@@ -290,4 +313,25 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
   .eq-barra-carga span { animation: none; width: 100%; opacity: .5; }
+}
+
+/* ---------- Celulares chicos (iPhone SE, Android de 360 px) ---------- */
+.eq-nav-links .eq-link { white-space: nowrap; }
+@media (max-width: 400px) {
+  :root { --margen: 16px; }
+  .eq-nav-links { gap: 16px; overflow-x: auto; scrollbar-width: none; }
+  .eq-nav-links::-webkit-scrollbar { display: none; }
+  .eq-nav-links .eq-link { font-size: 16px; }
+  .eq-hoja, .eq-muestra { padding: 20px 16px; }
+  .eq-op { gap: 12px; padding: 10px 12px; font-size: 17px; }
+  .eq-burbuja { width: 34px; height: 34px; border-width: 2.5px; font-size: 14px; }
+  .eq-tick { font-size: 32px; padding-left: 8px; }
+  .eq-pregunta-texto { font-size: 22px; }
+  .eq-retro { padding: 16px; }
+  .eq-contador { padding: 12px; gap: 8px; }
+  .eq-paso { width: 44px; height: 44px; }
+  .eq-subir { padding: 16px; }
+  .eq-det summary { padding: 14px 16px; gap: 12px; }
+  .eq-lista-fila { padding: 16px; gap: 16px; }
+  .eq-pasos .eq-btn { min-width: 0; flex: 1; }
 }

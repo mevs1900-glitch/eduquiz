@@ -1,0 +1,17 @@
+EduQuiz IA - v7 completa (06-12-2026)
+=====================================
+NUEVO
+- Libros: sube un PDF largo y elige las páginas (hasta 100 por prueba). Las preguntas se reparten
+  por todo el rango y dicen de qué página salen.
+- Solo el tema: si escribes un tema corto (ej. "La Revolución Francesa"), eliges el curso y la IA
+  arma la prueba según el currículum chileno, con aviso de revisar las respuestas.
+- Revisada en 10 tamaños: iPhone SE, Android chico, iPhone, Android grande, celular horizontal,
+  tablet vertical y horizontal, notebook, PC y monitor grande.
+- Íconos para instalar la app en la pantalla de inicio (Android e iPhone).
+
+SUBIR A GITHUB (Add file > Upload files)
+  Carpetas: api, src, public
+  Archivos: index.html, package.json, package-lock.json, vercel.json, firestore.rules,
+            README.md, .gitignore, .env.example, vite.config.js, eslint.config.js
+  Commit: "v7 libros, tema y celulares"
+En Vercel y Firebase no hay que cambiar nada.

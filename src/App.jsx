@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { leerArchivo, ACEPTA, MAX_PAGINAS_FOTO } from "./archivos.js";
+import { leerArchivo, abrirPdf, leerPaginasPdf, tipoDeArchivo, ACEPTA, MAX_CHARS, MAX_PAGINAS_FOTO, MAX_PAGINAS_TEXTO } from "./archivos.js";
 import { initializeApp } from "firebase/app";
 import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, onAuthStateChanged } from "firebase/auth";
 import { iniciarBase, obtenerPerfil, listarUsuarios, cambiarEstado, CORREO_ADMIN } from "./acceso.js";
@@ -119,7 +119,7 @@ function Auth() {
       <main className="eq-wrap eq-entrada-grid">
         <div className="eq-entrada-texto eq-aparece">
           <h1 className="eq-h1">De tu materia a una prueba.</h1>
-          <p className="eq-lead">Sube la guía en PDF o Word, una foto del cuaderno o pega la materia. EduQuiz arma la prueba, la corrige y te pone nota de 1,0 a 7,0.</p>
+          <p className="eq-lead">Sube la guía, el libro o una foto del cuaderno, o escribe solo el tema. EduQuiz arma la prueba, la corrige y te pone nota de 1,0 a 7,0.</p>
           {enAppInterna && (
             <div className="eq-aviso-app" role="note">
               <p><strong>Estás dentro de WhatsApp u otra app.</strong> Para entrar con Google, abre EduQuiz en Safari o Chrome: toca los tres puntos o el ícono de compartir y elige "Abrir en el navegador".</p>
@@ -274,30 +274,84 @@ function SubirMaterial({ onTexto, ocupado, setOcupado }) {
   const camaraRef = useRef(null);
   const [estado, setEstado] = useState(null); // { tipo: "info" | "ok" | "error", msg }
   const [arrastrando, setArrastrando] = useState(false);
+  const [pdf, setPdf] = useState(null);       // PDF largo esperando que elijan páginas
+  const [rango, setRango] = useState({ desde: 1, hasta: 1 });
+  const cola = useRef([]);
 
-  const procesar = async lista => {
-    const archivos = Array.from(lista || []);
-    if (!archivos.length || ocupado) return;
-    setOcupado(true);
-    const leidos = [];
-    let recortado = false;
-    try {
-      for (const f of archivos) {
-        setEstado({ tipo: "info", msg: `Abriendo ${f.name}…` });
-        const r = await leerArchivo(f, m => setEstado({ tipo: "info", msg: m }));
-        if (r.texto.length < 20) throw new Error(`No encontramos texto en ${f.name}.`);
-        onTexto(r.texto, f.name);
-        leidos.push(f.name);
-        recortado = recortado || r.recortado;
-      }
-      const extra = recortado ? ` De los PDF escaneados leímos solo las primeras ${MAX_PAGINAS_FOTO} páginas.` : "";
-      setEstado({ tipo: "ok", msg: `Listo: agregamos el texto de ${leidos.join(", ")}. Revísalo y corrige lo que haga falta.${extra}` });
-    } catch (e) {
-      setEstado({ tipo: "error", msg: (leidos.length ? `Agregamos ${leidos.join(", ")}, pero: ` : "") + (e.message || "No se pudo leer el archivo.") });
-    }
-    setOcupado(false);
+  const limpiarInputs = () => {
     if (archivoRef.current) archivoRef.current.value = "";
     if (camaraRef.current) camaraRef.current.value = "";
+  };
+
+  // Procesa los archivos uno por uno; si un PDF es largo, se detiene para que elijan las páginas.
+  const siguiente = async () => {
+    const f = cola.current.shift();
+    if (!f) { setOcupado(false); limpiarInputs(); return; }
+    try {
+      setEstado({ tipo: "info", msg: `Abriendo ${f.name}…` });
+      if (tipoDeArchivo(f) === "pdf") {
+        const info = await abrirPdf(f);
+        const max = info.escaneado ? MAX_PAGINAS_FOTO : MAX_PAGINAS_TEXTO;
+        if (info.paginas > max || info.paginas > 20) {
+          setPdf(info);
+          setRango({ desde: 1, hasta: Math.min(info.paginas, max) });
+          setEstado(null);
+          return; // espera a que el usuario elija
+        }
+        const r = await leerPaginasPdf(info, 1, info.paginas, m => setEstado({ tipo: "info", msg: m }));
+        terminar(f.name, r.texto);
+      } else {
+        const texto = await leerArchivo(f, m => setEstado({ tipo: "info", msg: m }));
+        terminar(f.name, texto);
+      }
+    } catch (e) {
+      setEstado({ tipo: "error", msg: `${f.name}: ${e.message || "No se pudo leer el archivo."}` });
+      cola.current = [];
+      setOcupado(false); limpiarInputs();
+      return;
+    }
+    await siguiente();
+  };
+
+  const terminar = (nombre, texto) => {
+    if (!texto || texto.length < 20) throw new Error("No encontramos texto en el archivo.");
+    onTexto(texto, nombre);
+    setEstado({ tipo: "ok", msg: `Listo: agregamos el texto de ${nombre}. Revísalo y corrige lo que haga falta.` });
+  };
+
+  const procesar = lista => {
+    const archivos = Array.from(lista || []);
+    if (!archivos.length || ocupado) return;
+    cola.current = archivos;
+    setOcupado(true);
+    siguiente();
+  };
+
+  const usarPaginas = async () => {
+    const info = pdf; setPdf(null);
+    try {
+      const r = await leerPaginasPdf(info, rango.desde, rango.hasta, m => setEstado({ tipo: "info", msg: m }));
+      terminar(`${info.nombre}, páginas ${r.desde} a ${r.hasta}`, r.texto);
+    } catch (e) {
+      setEstado({ tipo: "error", msg: `${info.nombre}: ${e.message}` });
+      cola.current = [];
+      setOcupado(false); limpiarInputs();
+      return;
+    }
+    await siguiente();
+  };
+  const cancelarPdf = () => { setPdf(null); setEstado(null); siguiente(); };
+
+  const maxRango = pdf ? (pdf.escaneado ? MAX_PAGINAS_FOTO : MAX_PAGINAS_TEXTO) : 0;
+  const totalRango = rango.hasta - rango.desde + 1;
+  const setNum = (campo, v) => {
+    const n = Math.max(1, Math.min(pdf.paginas, parseInt(v, 10) || 1));
+    setRango(r => {
+      const nuevo = { ...r, [campo]: n };
+      if (campo === "desde" && nuevo.hasta < n) nuevo.hasta = Math.min(pdf.paginas, n + maxRango - 1);
+      if (campo === "hasta" && nuevo.desde > n) nuevo.desde = n;
+      return nuevo;
+    });
   };
 
   return (
@@ -307,11 +361,34 @@ function SubirMaterial({ onTexto, ocupado, setOcupado }) {
       onDragLeave={() => setArrastrando(false)}
       onDrop={e => { e.preventDefault(); setArrastrando(false); procesar(e.dataTransfer.files); }}
     >
-      <div className="eq-subir-botones">
-        <button type="button" className="eq-btn eq-btn-oscuro" onClick={() => archivoRef.current?.click()} disabled={ocupado}>Subir archivo</button>
-        {esCelular() && <button type="button" className="eq-btn eq-btn-sec" onClick={() => camaraRef.current?.click()} disabled={ocupado}>Tomar foto</button>}
-        <p className="eq-chico eq-suave">PDF, Word (.docx), TXT o fotos JPG y PNG{esCelular() ? "" : ". También puedes arrastrarlos aquí"}.</p>
-      </div>
+      {!pdf && (
+        <div className="eq-subir-botones">
+          <button type="button" className="eq-btn eq-btn-oscuro" onClick={() => archivoRef.current?.click()} disabled={ocupado}>Subir archivo</button>
+          {esCelular() && <button type="button" className="eq-btn eq-btn-sec" onClick={() => camaraRef.current?.click()} disabled={ocupado}>Tomar foto</button>}
+          <p className="eq-chico eq-suave">PDF (también libros), Word (.docx), TXT o fotos JPG y PNG{esCelular() ? "" : ". También puedes arrastrarlos aquí"}.</p>
+        </div>
+      )}
+
+      {pdf && (
+        <div className="eq-rango" role="group" aria-label="Elegir páginas del PDF">
+          <p className="eq-rango-titulo">{pdf.nombre} tiene {pdf.paginas} páginas{pdf.escaneado ? " escaneadas" : ""}.</p>
+          <p className="eq-chico eq-suave">
+            {pdf.escaneado
+              ? `Es un PDF de fotos: se leen hasta ${MAX_PAGINAS_FOTO} páginas por vez.`
+              : `Elige las páginas del capítulo que estás estudiando. Puedes usar hasta ${MAX_PAGINAS_TEXTO} páginas por prueba.`}
+          </p>
+          <div className="eq-rango-campos">
+            <label>Desde la página <input type="number" inputMode="numeric" min={1} max={pdf.paginas} value={rango.desde} onChange={e => setNum("desde", e.target.value)} /></label>
+            <label>hasta la <input type="number" inputMode="numeric" min={1} max={pdf.paginas} value={rango.hasta} onChange={e => setNum("hasta", e.target.value)} /></label>
+          </div>
+          {totalRango > maxRango && <p className="eq-chico eq-aviso-linea">Son {totalRango} páginas: se usarán las primeras {maxRango} (de la {rango.desde} a la {rango.desde + maxRango - 1}).</p>}
+          <div className="eq-acciones eq-acciones-chicas">
+            <button type="button" className="eq-btn" onClick={usarPaginas}>Usar estas páginas</button>
+            <button type="button" className="eq-btn eq-btn-sec" onClick={cancelarPdf}>Cancelar</button>
+          </div>
+        </div>
+      )}
+
       <input ref={archivoRef} type="file" accept={ACEPTA} multiple hidden onChange={e => procesar(e.target.files)} />
       <input ref={camaraRef} type="file" accept="image/*" capture="environment" hidden onChange={e => procesar(e.target.files)} />
       {estado && <p className={"eq-subir-estado eq-subir-" + estado.tipo} role={estado.tipo === "error" ? "alert" : "status"}>{estado.msg}</p>}
@@ -320,31 +397,47 @@ function SubirMaterial({ onTexto, ocupado, setOcupado }) {
   );
 }
 
+const CURSOS = ["1° básico", "2° básico", "3° básico", "4° básico", "5° básico", "6° básico", "7° básico", "8° básico", "1° medio", "2° medio", "3° medio", "4° medio", "Universitario o adulto"];
+const LARGO_TEMA = 300; // con menos caracteres, se trata como un tema
+
 function QuizInput({ onGenerate }) {
   const [texto, setTexto] = useState("");
   const [numMC, setNumMC] = useState(8);
   const [numDev, setNumDev] = useState(2);
+  const [curso, setCurso] = useState("");
   const [leyendo, setLeyendo] = useState(false);
   const total = numMC + numDev;
   const largo = texto.trim().length;
+  const esTema = largo >= 3 && largo < LARGO_TEMA;
   const sug = sugerencia(largo);
-  const listo = largo >= 20 && total > 0 && !leyendo;
-  const agregar = (nuevo, origen) => setTexto(t => ((t.trim() ? t.trim() + "\n\n" : "") + `[${origen}]\n` + nuevo.trim()).slice(0, 30000));
+  const listo = total > 0 && !leyendo && (esTema ? !!curso : largo >= LARGO_TEMA);
+  const agregar = (nuevo, origen) => setTexto(t => ((t.trim() ? t.trim() + "\n\n" : "") + `[${origen}]\n` + nuevo.trim()).slice(0, MAX_CHARS));
 
   return (
     <main className="eq-wrap eq-pagina">
       <div className="eq-crear">
         <div className="eq-crear-texto eq-aparece">
           <h1 className="eq-h2">Nueva prueba</h1>
-          <p className="eq-lead">Sube la guía, la prueba o una foto del cuaderno, o pega la materia. Las preguntas saldrán solo de este texto.</p>
+          <p className="eq-lead">Sube la guía, el libro o una foto del cuaderno, pega la materia o escribe solo el tema.</p>
           <SubirMaterial onTexto={agregar} ocupado={leyendo} setOcupado={setLeyendo} />
-          <label htmlFor="materia" className="eq-etiqueta-area">Texto de la prueba</label>
-          <textarea id="materia" className="eq-area" rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escribe o pega aquí la materia. Si subes un archivo, su texto aparecerá aquí para que lo revises." maxLength={30000} disabled={leyendo} />
+          <label htmlFor="materia" className="eq-etiqueta-area">Texto o tema de la prueba</label>
+          <textarea id="materia" className="eq-area" rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Pega aquí la materia, o escribe solo el tema. Por ejemplo: «La Revolución Francesa» o «Fracciones y decimales»." maxLength={MAX_CHARS} disabled={leyendo} />
           <p className="eq-chico eq-suave eq-area-info">
-            {largo.toLocaleString("es-CL")} de 30.000 caracteres
-            {largo >= 20 && total > sug && <span className="eq-aviso-linea"> · Para este texto recomendamos hasta {sug} preguntas, así la IA no tiene que rellenar.</span>}
+            {largo.toLocaleString("es-CL")} de {MAX_CHARS.toLocaleString("es-CL")} caracteres
+            {!esTema && largo >= LARGO_TEMA && total > sug && <span className="eq-aviso-linea"> · Para este texto recomendamos hasta {sug} preguntas, así la IA no tiene que rellenar.</span>}
             {largo > 0 && !leyendo && <> · <button type="button" className="eq-link eq-link-chico" onClick={() => setTexto("")}>Borrar texto</button></>}
           </p>
+          {esTema && (
+            <div className="eq-tema" role="note">
+              <p><strong>Escribiste un tema, no un texto.</strong> EduQuiz armará la prueba con lo que la IA sabe de ese tema, según el currículum chileno. Puede equivocarse en fechas o datos: revisa las respuestas con tu cuaderno o libro.</p>
+              <label className="eq-tema-curso">¿Para qué curso?
+                <select value={curso} onChange={e => setCurso(e.target.value)}>
+                  <option value="">Elige el curso</option>
+                  {CURSOS.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
         </div>
 
         <aside className="eq-hoja eq-crear-panel eq-aparece eq-aparece-2" aria-label="Configurar la prueba">
@@ -352,8 +445,8 @@ function QuizInput({ onGenerate }) {
           <Contador etiqueta="Alternativas" ayuda="Cuatro opciones" valor={numMC} setValor={setNumMC} max={30} />
           <Contador etiqueta="Desarrollo" ayuda="Corregida por IA" valor={numDev} setValor={setNumDev} max={10} />
           <p className="eq-total"><span className="eq-cifra">{total}</span> preguntas en total</p>
-          <button className="eq-btn eq-btn-ancho" disabled={!listo} onClick={() => onGenerate({ text: texto, numMC, numDev })}>Crear prueba</button>
-          {!listo && <p className="eq-chico eq-suave">{leyendo ? "Esperando que termine de leer el archivo…" : largo < 20 ? "Sube un archivo o pega al menos un párrafo para empezar." : "Elige al menos una pregunta."}</p>}
+          <button className="eq-btn eq-btn-ancho" disabled={!listo} onClick={() => onGenerate({ text: texto, numMC, numDev, modo: esTema ? "tema" : "texto", curso })}>Crear prueba</button>
+          {!listo && <p className="eq-chico eq-suave">{leyendo ? "Esperando que termine de leer el archivo…" : total === 0 ? "Elige al menos una pregunta." : esTema ? "Elige el curso para crear la prueba sobre este tema." : "Sube un archivo, pega la materia o escribe un tema."}</p>}
         </aside>
       </div>
     </main>
@@ -367,7 +460,7 @@ function Loading() {
   return (
     <main className="eq-wrap eq-pagina eq-cargando" aria-live="polite">
       <h1 className="eq-h2">Preparando tu prueba…</h1>
-      <p className="eq-lead">{pasos[i]}. Suele tomar entre 10 y 30 segundos.</p>
+      <p className="eq-lead">{pasos[i]}. Suele tomar entre 10 y 40 segundos; con libros largos, un poco más.</p>
       <div className="eq-barra-carga" aria-hidden="true"><span /></div>
     </main>
   );
@@ -398,7 +491,7 @@ function Retro({ fb, q }) {
   );
 }
 
-function Quiz({ quiz, onFinish, onRestart, show }) {
+function Quiz({ quiz, onFinish, onRestart, show, modoTema }) {
   const [cur, setCur] = useState(0);
   const [answers, setAnswers] = useState({});
   const [feedback, setFeedback] = useState({});
@@ -439,7 +532,7 @@ function Quiz({ quiz, onFinish, onRestart, show }) {
       <div className="eq-barra-avance" role="progressbar" aria-valuenow={avance} aria-valuemin={0} aria-valuemax={100} aria-label="Avance de la prueba"><span style={{ width: avance + "%" }} /></div>
 
       <article className="eq-hoja eq-pregunta" key={cur}>
-        <p className="eq-chico eq-suave">{q.type === "multiple" ? "Alternativas" : "Desarrollo"}{q.topic ? " · " + q.topic : ""}</p>
+        <p className="eq-chico eq-suave">{q.type === "multiple" ? "Alternativas" : "Desarrollo"}{q.topic ? " · " + q.topic : ""}{q.pagina ? " · página " + q.pagina : ""}</p>
         <h1 className="eq-pregunta-texto">{q.question}</h1>
 
         {q.type === "multiple" && (
@@ -470,7 +563,7 @@ function Quiz({ quiz, onFinish, onRestart, show }) {
         )}
 
         <Retro fb={fb} q={q} />
-        {fb && <p className="eq-chico eq-suave eq-base">Pregunta generada con IA a partir de tu texto. Si algo no calza, revísalo con tu material de estudio.</p>}
+        {fb && <p className="eq-chico eq-suave eq-base">{modoTema ? "Pregunta generada por IA a partir del tema, no de tu material. Revísala con tu cuaderno o libro." : "Pregunta generada con IA a partir de tu texto. Si algo no calza, revísalo con tu material de estudio."}</p>}
       </article>
 
       <div className="eq-pasos">
@@ -546,6 +639,7 @@ function Results({ quiz, result, onRestart, onHome }) {
                   </summary>
                   <div className="eq-det-cuerpo">
                     {!dev && <p><strong>Respuesta correcta:</strong> {LETRAS[q.answer]}) {q.options[q.answer]}</p>}
+                    {q.pagina && <p className="eq-chico eq-suave">Sale de la página {q.pagina} de tu material.</p>}
                     {q.explanation && <p className="eq-suave">{limpiar(q.explanation)}</p>}
                     {dev && f?.parsed?.expected && <p className="eq-suave">{limpiar(f.parsed.expected)}</p>}
                   </div>
@@ -683,6 +777,7 @@ export default function App() {
   const [quiz, setQuiz] = useState(null);
   const [result, setResult] = useState(null);
   const [topic, setTopic] = useState("");
+  const [modoTema, setModoTema] = useState(false);
   const { Toast, show } = useToast();
 
   useEffect(() => {
@@ -720,12 +815,13 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const handleGenerate = async ({ text, numMC, numDev }) => {
+  const handleGenerate = async ({ text, numMC, numDev, modo, curso }) => {
     setScreen(SCREEN.QUIZ_LOADING);
     try {
-      const parsed = (await llamarIA("generar", { contenido: text, numMC, numDev })).resultado;
+      const parsed = (await llamarIA("generar", { contenido: text, numMC, numDev, modo, curso })).resultado;
       if (!parsed?.questions?.length) throw new Error("No se pudieron crear preguntas con ese texto.");
       setTopic(parsed.topic || "Prueba");
+      setModoTema(modo === "tema");
       setQuiz(parsed.questions);
       setScreen(SCREEN.QUIZ_ACTIVE);
     } catch (e) {
@@ -760,7 +856,7 @@ export default function App() {
           {screen === SCREEN.HOME && <Home user={user} onNav={nav} />}
           {screen === SCREEN.QUIZ_INPUT && <QuizInput onGenerate={handleGenerate} />}
           {screen === SCREEN.QUIZ_LOADING && <Loading />}
-          {screen === SCREEN.QUIZ_ACTIVE && quiz && <Quiz quiz={quiz} onFinish={handleFinish} onRestart={resetQuiz} show={show} />}
+          {screen === SCREEN.QUIZ_ACTIVE && quiz && <Quiz quiz={quiz} onFinish={handleFinish} onRestart={resetQuiz} show={show} modoTema={modoTema} />}
           {screen === SCREEN.RESULTS && quiz && result && <Results quiz={quiz} result={result} onRestart={resetQuiz} onHome={() => nav("home")} />}
           {screen === SCREEN.HISTORY && <History user={user} onNav={nav} />}
           {screen === SCREEN.USUARIOS && perfil?.rol === "admin" && <Usuarios user={user} onCambio={setPendientes} show={show} />}

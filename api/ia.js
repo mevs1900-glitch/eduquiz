@@ -33,11 +33,22 @@ const CLAVE = { anthropic: "ANTHROPIC_API_KEY", openrouter: "OPENROUTER_API_KEY"
 
 // ---------- Prompts (fijos en el servidor: el navegador solo manda datos) ----------
 const SISTEMA = {
+  tema: "Eres un profesor chileno experto en el currículum nacional (Mineduc). Creas preguntas sobre el tema indicado, al nivel del curso indicado, usando solo conocimiento escolar ampliamente aceptado y verificable. Si no estás seguro de un dato (fecha, cifra, nombre), no lo uses en la pregunta. Si el tema no es educativo o es inapropiado para estudiantes, responde {\"topic\":\"\",\"questions\":[]}. Escribe en español de Chile con tildes correctas. Responde SOLO con JSON válido.",
   generar: "Eres un asistente académico especializado en educación chilena (básica y media). Creas preguntas SOLO a partir del contenido entregado por el docente o estudiante. No agregues datos, fechas ni cifras que no estén en ese contenido. Si el contenido no alcanza para todas las preguntas pedidas, genera menos antes que inventar. Escribe en español de Chile con tildes correctas. Responde SOLO con JSON válido.",
   evaluar: "Eres un profesor evaluador experto. Evalúas con criterio pedagógico justo y retroalimentación breve y amable para estudiantes. Escribe en español de Chile con tildes correctas. Responde SOLO con JSON válido.",
 };
 
+const FORMATO = `Devuelve SOLO un JSON con esta estructura:
+{
+  "topic": "tema principal",
+  "questions": [
+    { "type": "multiple", "question": "pregunta clara con una sola respuesta correcta", "options": ["A", "B", "C", "D"], "answer": 0, "explanation": "explicación breve", "topic": "subtema", "pagina": null },
+    { "type": "development", "question": "pregunta abierta", "answer": "respuesta esperada", "explanation": "qué debe incluir una buena respuesta", "topic": "subtema", "pagina": null }
+  ]
+}`;
+
 function promptGenerar({ contenido, numMC, numDev }) {
+  const conPaginas = /\[p\. \d+\]/.test(contenido);
   return `Genera ${numMC} preguntas de selección múltiple y ${numDev} preguntas de desarrollo sobre este contenido.
 
 Contenido:
@@ -45,19 +56,28 @@ Contenido:
 ${contenido}
 """
 
-Devuelve SOLO un JSON con esta estructura:
-{
-  "topic": "tema principal",
-  "questions": [
-    { "type": "multiple", "question": "pregunta clara con una sola respuesta correcta", "options": ["A", "B", "C", "D"], "answer": 0, "explanation": "explicación breve basada en el contenido", "topic": "subtema" },
-    { "type": "development", "question": "pregunta abierta", "answer": "respuesta esperada basada en el contenido", "explanation": "qué debe incluir una buena respuesta", "topic": "subtema" }
-  ]
-}
+${FORMATO}
 
 Reglas:
 1. Todo debe poder responderse con el contenido entregado.
 2. "answer" en selección múltiple es el índice (0 a 3) de la opción correcta; varía su posición entre preguntas.
-3. Sin preguntas repetidas ni ambiguas.`;
+3. Sin preguntas repetidas ni ambiguas.
+4. Reparte las preguntas por TODO el contenido, de principio a fin, no solo el comienzo.
+5. ${conPaginas ? 'El contenido trae marcas como [p. 45]: en "pagina" pon el número de la página de donde sale cada pregunta.' : '"pagina" siempre null.'}`;
+}
+
+function promptTema({ contenido, numMC, numDev, curso }) {
+  return `Genera ${numMC} preguntas de selección múltiple y ${numDev} preguntas de desarrollo sobre este tema, para estudiantes de ${curso} en Chile.
+
+Tema: """${contenido}"""
+
+${FORMATO}
+
+Reglas:
+1. Nivel adecuado a ${curso}, según el currículum chileno.
+2. Solo datos seguros y ampliamente aceptados; si dudas de un dato, no lo uses.
+3. "answer" en selección múltiple es el índice (0 a 3) de la opción correcta; varía su posición.
+4. Sin preguntas repetidas ni ambiguas. "pagina" siempre null.`;
 }
 
 function promptEvaluar({ pregunta, respuesta, esperada }) {
@@ -72,7 +92,8 @@ Niveles: 0-1=Insuficiente, 2=Básico, 3-4=Bueno, 5=Excelente. Máximo 2 ítems p
 }
 
 // ---------- Validación de entrada ----------
-const LIM = { contenido: 30000, texto: 3000 };
+const LIM = { contenido: 200000, texto: 3000 }; // ~100 páginas de libro
+const CURSOS = ["1° básico", "2° básico", "3° básico", "4° básico", "5° básico", "6° básico", "7° básico", "8° básico", "1° medio", "2° medio", "3° medio", "4° medio", "Universitario o adulto"];
 
 function validar(tarea, d) {
   const s = v => (typeof v === "string" ? v.trim() : "");
@@ -80,10 +101,15 @@ function validar(tarea, d) {
     const contenido = s(d.contenido);
     const numMC = Math.max(0, Math.min(30, parseInt(d.numMC, 10) || 0));
     const numDev = Math.max(0, Math.min(10, parseInt(d.numDev, 10) || 0));
-    if (contenido.length < 20) return { error: "El contenido es muy corto (mínimo 20 caracteres)." };
+    const modo = d.modo === "tema" ? "tema" : "texto";
+    const curso = s(d.curso);
+    if (modo === "tema") {
+      if (contenido.length < 3 || contenido.length > 300) return { error: "Escribe un tema corto, por ejemplo: La Revolución Francesa." };
+      if (!CURSOS.includes(curso)) return { error: "Elige el curso." };
+    } else if (contenido.length < 20) return { error: "El contenido es muy corto (mínimo 20 caracteres)." };
     if (contenido.length > LIM.contenido) return { error: `El contenido es muy largo (máximo ${LIM.contenido.toLocaleString("es-CL")} caracteres).` };
     if (numMC + numDev < 1) return { error: "Elige al menos 1 pregunta." };
-    return { ok: { contenido, numMC, numDev } };
+    return { ok: { contenido, numMC, numDev, modo, curso } };
   }
   if (tarea === "evaluar") {
     const pregunta = s(d.pregunta), respuesta = s(d.respuesta), esperada = s(d.esperada);
@@ -158,6 +184,8 @@ export function extraerJSON(raw) {
   return null;
 }
 
+const pag = v => { const n = parseInt(v, 10); return Number.isInteger(n) && n > 0 && n < 100000 ? n : null; };
+
 function normalizarCuestionario(obj) {
   if (!obj || !Array.isArray(obj.questions)) return null;
   const questions = obj.questions.filter(q => q && typeof q.question === "string" && q.question.trim()).map(q => {
@@ -165,9 +193,9 @@ function normalizarCuestionario(obj) {
       const options = Array.isArray(q.options) ? q.options.map(String).slice(0, 4) : [];
       const answer = Number.isInteger(q.answer) ? q.answer : parseInt(q.answer, 10);
       if (options.length !== 4 || !(answer >= 0 && answer <= 3)) return null;
-      return { type: "multiple", question: q.question, options, answer, explanation: String(q.explanation || ""), topic: String(q.topic || "") };
+      return { type: "multiple", question: q.question, options, answer, explanation: String(q.explanation || ""), topic: String(q.topic || ""), pagina: pag(q.pagina) };
     }
-    return { type: "development", question: q.question, answer: String(q.answer || q.explanation || ""), explanation: String(q.explanation || q.answer || ""), topic: String(q.topic || "") };
+    return { type: "development", question: q.question, answer: String(q.answer || q.explanation || ""), explanation: String(q.explanation || q.answer || ""), topic: String(q.topic || ""), pagina: pag(q.pagina) };
   }).filter(Boolean);
   return questions.length ? { topic: String(obj.topic || "Cuestionario"), questions } : null;
 }
@@ -230,7 +258,8 @@ export async function procesar(req, res, deps = {}) {
   if (v.error) return json(400, { error: v.error });
   const d = v.ok;
 
-  const texto = tarea === "generar" ? promptGenerar(d) : promptEvaluar(d);
+  const esTema = tarea === "generar" && d.modo === "tema";
+  const texto = tarea === "generar" ? (esTema ? promptTema(d) : promptGenerar(d)) : promptEvaluar(d);
   const maxTokens = tarea === "generar" ? 8000 : 1200;
 
   const candidatos = ORDEN[tarea].filter(p => env(CLAVE[p]) && !((pausas.get(p) || 0) > Date.now()));
@@ -240,7 +269,7 @@ export async function procesar(req, res, deps = {}) {
   for (const p of candidatos) {
     const modelo = MODELOS[p][NIVEL[tarea]];
     try {
-      const raw = await llamar(p, { clave: env(CLAVE[p]), modelo, sistema: SISTEMA[tarea], texto, maxTokens, fetchFn });
+      const raw = await llamar(p, { clave: env(CLAVE[p]), modelo, sistema: SISTEMA[esTema ? "tema" : tarea], texto, maxTokens, fetchFn });
       const obj = extraerJSON(raw);
       const final = tarea === "generar" ? normalizarCuestionario(obj) : obj;
       if (!final) { intentos.push(`${p}: JSON inválido`); continue; }
