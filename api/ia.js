@@ -21,7 +21,7 @@ const MODELOS = {
 };
 
 // Orden de respaldo por tarea: usa solo los proveedores que tengan clave en Vercel.
-// La app solo recibe texto (no fotos), así no circulan imágenes de cuadernos de alumnos.
+// Este servidor solo recibe texto: las fotos y archivos se leen en el dispositivo del usuario (src/archivos.js).
 const lista = (k, d) => env(k, d).split(",").map(s => s.trim()).filter(Boolean);
 const ORDEN = {
   generar: lista("ORDEN_GENERAR", "deepseek,openrouter,anthropic"),

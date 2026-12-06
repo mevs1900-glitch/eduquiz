@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { leerArchivo, ACEPTA, MAX_PAGINAS_FOTO } from "./archivos.js";
 import { initializeApp } from "firebase/app";
 import { getAuth, signInWithPopup, signInAnonymously, GoogleAuthProvider, signOut, onAuthStateChanged } from "firebase/auth";
 
@@ -114,7 +115,7 @@ function Auth({ onLogin }) {
       <main className="eq-wrap eq-entrada-grid">
         <div className="eq-entrada-texto eq-aparece">
           <h1 className="eq-h1">De tu materia a una prueba.</h1>
-          <p className="eq-lead">Pega el contenido de la clase y EduQuiz arma preguntas de alternativas y de desarrollo, las corrige y te pone nota de 1,0 a 7,0.</p>
+          <p className="eq-lead">Sube la guía en PDF o Word, una foto del cuaderno o pega la materia. EduQuiz arma la prueba, la corrige y te pone nota de 1,0 a 7,0.</p>
           <div className="eq-acciones">
             <button className="eq-btn eq-btn-google" onClick={conGoogle} disabled={!!cargando}>
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -193,7 +194,7 @@ function Home({ user, onNav }) {
       <section className="eq-inicio eq-aparece">
         <div>
           <h1 className="eq-h1">{saludo}{nombre}.</h1>
-          <p className="eq-lead">Pega la materia que estás estudiando y haz una prueba en pocos minutos.</p>
+          <p className="eq-lead">Sube tu guía, una foto del cuaderno o pega la materia, y haz una prueba en pocos minutos.</p>
           <button className="eq-btn" onClick={() => onNav("quiz")}>Crear una prueba nueva</button>
         </div>
         <div className="eq-hoja eq-resumen" aria-label="Resumen de tus notas">
@@ -260,26 +261,83 @@ function Contador({ etiqueta, ayuda, valor, setValor, max }) {
   );
 }
 
+const esCelular = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+function SubirMaterial({ onTexto, ocupado, setOcupado }) {
+  const archivoRef = useRef(null);
+  const camaraRef = useRef(null);
+  const [estado, setEstado] = useState(null); // { tipo: "info" | "ok" | "error", msg }
+  const [arrastrando, setArrastrando] = useState(false);
+
+  const procesar = async lista => {
+    const archivos = Array.from(lista || []);
+    if (!archivos.length || ocupado) return;
+    setOcupado(true);
+    const leidos = [];
+    let recortado = false;
+    try {
+      for (const f of archivos) {
+        setEstado({ tipo: "info", msg: `Abriendo ${f.name}…` });
+        const r = await leerArchivo(f, m => setEstado({ tipo: "info", msg: m }));
+        if (r.texto.length < 20) throw new Error(`No encontramos texto en ${f.name}.`);
+        onTexto(r.texto, f.name);
+        leidos.push(f.name);
+        recortado = recortado || r.recortado;
+      }
+      const extra = recortado ? ` De los PDF escaneados leímos solo las primeras ${MAX_PAGINAS_FOTO} páginas.` : "";
+      setEstado({ tipo: "ok", msg: `Listo: agregamos el texto de ${leidos.join(", ")}. Revísalo y corrige lo que haga falta.${extra}` });
+    } catch (e) {
+      setEstado({ tipo: "error", msg: (leidos.length ? `Agregamos ${leidos.join(", ")}, pero: ` : "") + (e.message || "No se pudo leer el archivo.") });
+    }
+    setOcupado(false);
+    if (archivoRef.current) archivoRef.current.value = "";
+    if (camaraRef.current) camaraRef.current.value = "";
+  };
+
+  return (
+    <div
+      className={"eq-subir" + (arrastrando ? " eq-subir-encima" : "")}
+      onDragOver={e => { e.preventDefault(); setArrastrando(true); }}
+      onDragLeave={() => setArrastrando(false)}
+      onDrop={e => { e.preventDefault(); setArrastrando(false); procesar(e.dataTransfer.files); }}
+    >
+      <div className="eq-subir-botones">
+        <button type="button" className="eq-btn eq-btn-oscuro" onClick={() => archivoRef.current?.click()} disabled={ocupado}>Subir archivo</button>
+        {esCelular() && <button type="button" className="eq-btn eq-btn-sec" onClick={() => camaraRef.current?.click()} disabled={ocupado}>Tomar foto</button>}
+        <p className="eq-chico eq-suave">PDF, Word (.docx), TXT o fotos JPG y PNG{esCelular() ? "" : ". También puedes arrastrarlos aquí"}.</p>
+      </div>
+      <input ref={archivoRef} type="file" accept={ACEPTA} multiple hidden onChange={e => procesar(e.target.files)} />
+      <input ref={camaraRef} type="file" accept="image/*" capture="environment" hidden onChange={e => procesar(e.target.files)} />
+      {estado && <p className={"eq-subir-estado eq-subir-" + estado.tipo} role={estado.tipo === "error" ? "alert" : "status"}>{estado.msg}</p>}
+      <p className="eq-chico eq-suave eq-subir-privacidad">Los archivos y fotos se leen en tu propio dispositivo: no se suben a ningún lado. A la IA solo llega el texto que ves abajo. Las fotos funcionan mejor con letra impresa y buena luz.</p>
+    </div>
+  );
+}
+
 function QuizInput({ onGenerate }) {
   const [texto, setTexto] = useState("");
   const [numMC, setNumMC] = useState(8);
   const [numDev, setNumDev] = useState(2);
+  const [leyendo, setLeyendo] = useState(false);
   const total = numMC + numDev;
   const largo = texto.trim().length;
   const sug = sugerencia(largo);
-  const listo = largo >= 20 && total > 0;
+  const listo = largo >= 20 && total > 0 && !leyendo;
+  const agregar = (nuevo, origen) => setTexto(t => ((t.trim() ? t.trim() + "\n\n" : "") + `[${origen}]\n` + nuevo.trim()).slice(0, 30000));
 
   return (
     <main className="eq-wrap eq-pagina">
       <div className="eq-crear">
         <div className="eq-crear-texto eq-aparece">
           <h1 className="eq-h2">Nueva prueba</h1>
-          <p className="eq-lead">Pega aquí la materia: un resumen, la guía de la clase o un capítulo. Las preguntas saldrán solo de este texto.</p>
-          <label htmlFor="materia" className="eq-sr">Contenido de la prueba</label>
-          <textarea id="materia" className="eq-area" rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Por ejemplo: La fotosíntesis es el proceso por el cual las plantas transforman la energía de la luz en energía química…" maxLength={30000} />
+          <p className="eq-lead">Sube la guía, la prueba o una foto del cuaderno, o pega la materia. Las preguntas saldrán solo de este texto.</p>
+          <SubirMaterial onTexto={agregar} ocupado={leyendo} setOcupado={setLeyendo} />
+          <label htmlFor="materia" className="eq-etiqueta-area">Texto de la prueba</label>
+          <textarea id="materia" className="eq-area" rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escribe o pega aquí la materia. Si subes un archivo, su texto aparecerá aquí para que lo revises." maxLength={30000} disabled={leyendo} />
           <p className="eq-chico eq-suave eq-area-info">
-            {largo.toLocaleString("es-CL")} caracteres
+            {largo.toLocaleString("es-CL")} de 30.000 caracteres
             {largo >= 20 && total > sug && <span className="eq-aviso-linea"> · Para este texto recomendamos hasta {sug} preguntas, así la IA no tiene que rellenar.</span>}
+            {largo > 0 && !leyendo && <> · <button type="button" className="eq-link eq-link-chico" onClick={() => setTexto("")}>Borrar texto</button></>}
           </p>
         </div>
 
@@ -289,7 +347,7 @@ function QuizInput({ onGenerate }) {
           <Contador etiqueta="Desarrollo" ayuda="Corregida por IA" valor={numDev} setValor={setNumDev} max={10} />
           <p className="eq-total"><span className="eq-cifra">{total}</span> preguntas en total</p>
           <button className="eq-btn eq-btn-ancho" disabled={!listo} onClick={() => onGenerate({ text: texto, numMC, numDev })}>Crear prueba</button>
-          {!listo && <p className="eq-chico eq-suave">{largo < 20 ? "Escribe o pega al menos un párrafo para empezar." : "Elige al menos una pregunta."}</p>}
+          {!listo && <p className="eq-chico eq-suave">{leyendo ? "Esperando que termine de leer el archivo…" : largo < 20 ? "Sube un archivo o pega al menos un párrafo para empezar." : "Elige al menos una pregunta."}</p>}
         </aside>
       </div>
     </main>

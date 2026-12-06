@@ -190,6 +190,23 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-total { display: flex; align-items: baseline; gap: 10px; font-size: 18px; }
 .eq-crear-panel .eq-btn { margin-top: 0; }
 
+/* ---------- Subir material ---------- */
+.eq-subir { margin-top: 32px; background: var(--hoja); padding: 20px; transition: background-color 140ms ease, box-shadow 140ms ease; }
+.eq-subir-encima { background: var(--rojo-suave); box-shadow: inset 0 0 0 3px var(--rojo); }
+.eq-subir-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.eq-subir-botones .eq-btn { margin-top: 0; }
+.eq-subir-botones p { flex: 1 1 220px; }
+.eq-btn-oscuro { background: var(--tinta); }
+.eq-btn-oscuro:hover { background: #000; }
+.eq-subir-estado { margin-top: 16px; padding: 12px 16px; font-size: 16px; }
+.eq-subir-info { background: var(--papel); }
+.eq-subir-ok { background: var(--ok-suave); color: var(--ok); }
+.eq-subir-error { background: var(--rojo-suave); color: var(--rojo-oscuro); }
+.eq-subir-privacidad { margin-top: 16px; }
+.eq-etiqueta-area { display: block; margin-top: 32px; font-weight: 600; }
+.eq-etiqueta-area + .eq-area { margin-top: 8px; }
+.eq-link-chico { font-size: 15px; min-height: 0; padding: 0; }
+
 /* ---------- Cargando ---------- */
 .eq-cargando { max-width: 760px; }
 .eq-barra-carga { margin-top: 48px; height: 8px; background: var(--tono); overflow: hidden; position: relative; }

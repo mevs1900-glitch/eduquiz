@@ -1,0 +1,12 @@
+EduQuiz IA - v4 "Subir material" (06-12-2026)
+=============================================
+NUEVO: botón "Subir archivo" (y "Tomar foto" en el celular) en Nueva prueba.
+  - PDF con texto, Word (.docx) y TXT: el texto se saca en el dispositivo.
+  - Fotos JPG/PNG y PDF escaneados: se leen con OCR (Tesseract) en el dispositivo.
+    Funciona mejor con letra impresa y buena luz; la letra a mano puede fallar.
+  - Ningún archivo ni foto se sube a internet. A la IA (DeepSeek) solo llega el texto.
+  - El texto aparece en el cuadro para revisarlo antes de crear la prueba.
+No se usa Anthropic. Variable necesaria en Vercel: DEEPSEEK_API_KEY.
+
+SUBIR A GITHUB (Add file > Upload files), 6 archivos:
+  api/ia.js  src/App.jsx  src/index.css  src/archivos.js (nuevo)  package.json  package-lock.json
