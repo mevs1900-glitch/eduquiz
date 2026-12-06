@@ -1,0 +1,41 @@
+rules_version = '2';
+// EduQuiz IA: reglas de la base de datos (pegar en Firebase > Firestore Database > Reglas > Publicar).
+// Nadie puede aprobarse solo ni hacerse administrador desde la página.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function autenticado() { return request.auth != null; }
+    function esDueno() {
+      return autenticado()
+        && request.auth.token.email == 'mevs1900@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
+    function esAdmin() {
+      return esDueno() || (autenticado()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && perfil().rol == 'admin' && perfil().estado == 'aprobado');
+    }
+
+    match /usuarios/{uid} {
+      // Cada persona crea solo su propio perfil, siempre "pendiente" (el dueño, aprobado como admin).
+      allow create: if autenticado() && request.auth.uid == uid
+        && request.auth.token.email is string
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['nombre', 'email', 'foto', 'estado', 'rol', 'creadoEn'])
+        && request.resource.data.creadoEn == request.time
+        && ((request.resource.data.estado == 'pendiente' && request.resource.data.rol == 'usuario')
+            || (esDueno() && request.resource.data.estado == 'aprobado' && request.resource.data.rol == 'admin'));
+      // Cada uno lee su perfil; el administrador lee todos.
+      allow read: if autenticado() && (request.auth.uid == uid || esAdmin());
+      // Solo el administrador cambia el estado, y la cuenta del dueño no se puede tocar.
+      allow update: if esAdmin()
+        && resource.data.email != 'mevs1900@gmail.com'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn', 'actualizadoPor'])
+        && request.resource.data.estado in ['pendiente', 'aprobado', 'rechazado'];
+      allow delete: if false;
+    }
+
+    // Todo lo demás, cerrado.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

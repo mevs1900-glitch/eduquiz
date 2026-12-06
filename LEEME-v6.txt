@@ -1,0 +1,15 @@
+EduQuiz IA - v6 "Acceso con aprobación" (06-12-2026)
+=====================================================
+- Sin modo invitado: todos entran con Google.
+- Cuenta nueva = "En revisión". Solo el administrador (mevs1900@gmail.com) aprueba o rechaza en "Usuarios".
+- La IA (servidor /api/ia) solo responde a cuentas aprobadas: nadie más puede gastar tokens.
+- Incluye el arreglo del login en iPhone/WhatsApp (v5).
+
+PASOS, EN ORDEN
+1) Google Cloud > Credenciales > Web client: las dos URI de eduquiz-six.vercel.app guardadas.
+2) Firebase > Firestore Database > Crear base de datos:
+   Standard · ubicación southamerica-east1 (São Paulo) · modo producción · Crear.
+   Pestaña "Reglas": borrar todo, pegar el contenido de firestore.rules > Publicar.
+3) Firebase > Authentication > Método de acceso > Anónimo > desactivar > Guardar.
+4) GitHub > Upload files: carpetas api y src, y archivos vercel.json y firestore.rules > Commit.
+5) Probar: entra Manu (ve "Usuarios"); entra otra cuenta (queda "en revisión"); Manu la aprueba.

@@ -173,26 +173,38 @@ function normalizarCuestionario(obj) {
 }
 
 // ---------- Seguridad: quién llama y cuánto ----------
+const PROYECTO = "eduquizproia";
+const CORREO_ADMIN = "mevs1900@gmail.com";
+
+// 1) Verifica el token de Google/Firebase. 2) Exige cuenta con correo (sin invitados).
+// 3) Lee el perfil en Firestore CON el token del usuario y exige estado "aprobado".
 async function verificarUsuario(req, fetchFn) {
   const h = req.headers?.authorization || req.headers?.Authorization || "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   const apiKey = env("FIREBASE_API_KEY", FIREBASE_WEB_KEY);
-  if (!token || !apiKey) return null;
+  if (!token || !apiKey) return { error: 401 };
   const r = await conTiempo(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }),
   }, 8000, fetchFn);
-  if (!r.ok) return null;
+  if (!r.ok) return { error: 401 };
   const u = (await r.json()).users?.[0];
-  return u?.localId ? { uid: u.localId, anonimo: !u.email } : null;
+  if (!u?.localId) return { error: 401 };
+  if (!u.email) return { error: 403 }; // cuentas anónimas: ya no tienen acceso
+  if (u.email === CORREO_ADMIN && u.emailVerified) return { uid: u.localId };
+  const p = await conTiempo(`https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents/usuarios/${encodeURIComponent(u.localId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }, 8000, fetchFn);
+  if (!p.ok) return { error: 403 };
+  const estado = (await p.json()).fields?.estado?.stringValue;
+  return estado === "aprobado" ? { uid: u.localId } : { error: 403 };
 }
 
 // apiKey web de Firebase: es pública por diseño (también está en App.jsx); la seguridad la da el token.
 const FIREBASE_WEB_KEY = "AIzaSyAOSc1f0ZH9BvjHIiy40syoIuIJq6ot7U0";
 
 const usos = new Map(); // uid -> [marcas de tiempo]
-function dentroDelLimite(uid, anonimo) {
-  const base = parseInt(env("LIMITE_POR_HORA", "40"), 10) || 40;
-  const tope = anonimo ? Math.ceil(base / 2) : base; // invitados: la mitad
+function dentroDelLimite(uid) {
+  const tope = parseInt(env("LIMITE_POR_HORA", "40"), 10) || 40;
   const ahora = Date.now();
   const recientes = (usos.get(uid) || []).filter(t => ahora - t < 3600_000);
   if (recientes.length >= tope) return false;
@@ -207,9 +219,10 @@ export async function procesar(req, res, deps = {}) {
 
   if (req.method !== "POST") return json(405, { error: "Método no permitido." });
 
-  const usuario = await verificarUsuario(req, fetchFn).catch(() => null);
-  if (!usuario) return json(401, { error: "Tu sesión expiró. Vuelve a entrar." });
-  if (!dentroDelLimite(usuario.uid, usuario.anonimo)) return json(429, { error: "Llegaste al límite de cuestionarios por hora. Intenta más tarde." });
+  const usuario = await verificarUsuario(req, fetchFn).catch(() => ({ error: 401 }));
+  if (usuario.error === 401) return json(401, { error: "Tu sesión expiró. Vuelve a entrar." });
+  if (usuario.error) return json(403, { error: "Tu cuenta todavía no está aprobada por el administrador." });
+  if (!dentroDelLimite(usuario.uid)) return json(429, { error: "Llegaste al límite de cuestionarios por hora. Intenta más tarde." });
 
   const cuerpo = typeof req.body === "string" ? (() => { try { return JSON.parse(req.body); } catch { return {}; } })() : (req.body || {});
   const tarea = cuerpo.tarea;

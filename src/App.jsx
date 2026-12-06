@@ -1,14 +1,17 @@
 import { useState, useEffect, useRef } from "react";
 import { leerArchivo, ACEPTA, MAX_PAGINAS_FOTO } from "./archivos.js";
 import { initializeApp } from "firebase/app";
-import { getAuth, signInWithPopup, signInAnonymously, GoogleAuthProvider, signOut, onAuthStateChanged } from "firebase/auth";
+import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, onAuthStateChanged } from "firebase/auth";
+import { iniciarBase, obtenerPerfil, listarUsuarios, cambiarEstado, CORREO_ADMIN } from "./acceso.js";
 
 // EduQuiz IA — diseño "Prueba corregida": hoja blanca, tinta negra y un solo rojo de lápiz corrector.
 // El resultado se entrega como nota chilena de 1,0 a 7,0 (escala con 60 % de exigencia).
 
 const firebaseConfig = {
   apiKey: "AIzaSyAOSc1f0ZH9BvjHIiy40syoIuIJq6ot7U0",
-  authDomain: "eduquizproia.firebaseapp.com",
+  // En producción el login de Google pasa por el mismo dominio de la app (ver rewrite en vercel.json).
+  // Así funciona en iPhone/Safari, que bloquea el almacenamiento entre dominios ("missing initial state").
+  authDomain: typeof window !== "undefined" && window.location.hostname === "eduquiz-six.vercel.app" ? "eduquiz-six.vercel.app" : "eduquizproia.firebaseapp.com",
   projectId: "eduquizproia",
   storageBucket: "eduquizproia.firebasestorage.app",
   messagingSenderId: "555236721804",
@@ -17,8 +20,15 @@ const firebaseConfig = {
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
+iniciarBase(firebaseApp);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+
+// Navegadores internos de WhatsApp, Instagram, Facebook, etc.: Google no permite iniciar sesión ahí.
+const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+const enAppInterna = /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|TikTok|Snapchat|; wv\)/i.test(ua);
+// iPhone/iPad (y Safari en general): mejor redirección que ventana emergente.
+const usarRedireccion = /iPhone|iPad|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|CriOS|Android|Edg/i.test(ua));
 
 // ---------- Datos locales (historial en este navegador) ----------
 const LS = {
@@ -84,31 +94,25 @@ function useToast() {
 }
 
 // ---------- Entrada ----------
-function Auth({ onLogin }) {
+function Auth() {
   const [cargando, setCargando] = useState("");
   const [error, setError] = useState("");
 
   const conGoogle = async () => {
     setCargando("google"); setError("");
     try {
-      const { user: u } = await signInWithPopup(auth, googleProvider);
-      onLogin({ name: u.displayName || "Usuario", email: u.email, photo: u.photoURL, uid: u.uid, isGuest: false });
+      if (usarRedireccion) { await signInWithRedirect(auth, googleProvider); return; }
+      await signInWithPopup(auth, googleProvider);
     } catch (e) {
-      if (e?.code !== "auth/popup-closed-by-user") setError("No se pudo entrar con Google. Intenta de nuevo.");
+      if (e?.code === "auth/popup-blocked") { await signInWithRedirect(auth, googleProvider); return; }
+      if (e?.code !== "auth/popup-closed-by-user" && e?.code !== "auth/cancelled-popup-request") setError("No se pudo entrar con Google. Intenta de nuevo.");
     }
     setCargando("");
   };
-  const comoInvitado = async () => {
-    setCargando("invitado"); setError("");
-    try {
-      await signInAnonymously(auth);
-      onLogin({ name: "Invitado", email: "", photo: null, uid: auth.currentUser.uid, isGuest: true });
-    } catch {
-      setError("No se pudo entrar como invitado. Intenta de nuevo.");
-    }
-    setCargando("");
+  const copiarEnlace = async () => {
+    try { await navigator.clipboard.writeText("https://eduquiz-six.vercel.app"); setError("Enlace copiado. Pégalo en Safari o Chrome."); }
+    catch { setError("Copia esta dirección y ábrela en Safari o Chrome: eduquiz-six.vercel.app"); }
   };
-
   return (
     <div className="eq-entrada">
       <header className="eq-wrap eq-nav"><Marca /></header>
@@ -116,8 +120,14 @@ function Auth({ onLogin }) {
         <div className="eq-entrada-texto eq-aparece">
           <h1 className="eq-h1">De tu materia a una prueba.</h1>
           <p className="eq-lead">Sube la guía en PDF o Word, una foto del cuaderno o pega la materia. EduQuiz arma la prueba, la corrige y te pone nota de 1,0 a 7,0.</p>
+          {enAppInterna && (
+            <div className="eq-aviso-app" role="note">
+              <p><strong>Estás dentro de WhatsApp u otra app.</strong> Para entrar con Google, abre EduQuiz en Safari o Chrome: toca los tres puntos o el ícono de compartir y elige "Abrir en el navegador".</p>
+              <button className="eq-link" onClick={copiarEnlace}>Copiar el enlace</button>
+            </div>
+          )}
           <div className="eq-acciones">
-            <button className="eq-btn eq-btn-google" onClick={conGoogle} disabled={!!cargando}>
+            <button className="eq-btn eq-btn-google" onClick={conGoogle} disabled={!!cargando || enAppInterna}>
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -126,11 +136,8 @@ function Auth({ onLogin }) {
               </svg>
               {cargando === "google" ? "Entrando…" : "Entrar con Google"}
             </button>
-            <button className="eq-btn eq-btn-sec" onClick={comoInvitado} disabled={!!cargando}>
-              {cargando === "invitado" ? "Entrando…" : "Probar como invitado"}
-            </button>
           </div>
-          <p className="eq-chico eq-suave">Con Google tu historial de notas queda guardado en este dispositivo. Como invitado puedes hacer pruebas, sin historial.</p>
+          <p className="eq-chico eq-suave">Entra con tu cuenta de Google. La primera vez, el administrador debe aprobar tu acceso antes de que puedas crear pruebas.</p>
           {error && <p className="eq-error" role="alert">{error}</p>}
         </div>
 
@@ -159,14 +166,15 @@ function Auth({ onLogin }) {
 }
 
 // ---------- Barra superior ----------
-function Barra({ user, onNav, onLogout, actual }) {
+function Barra({ user, perfil, pendientes, onNav, onLogout, actual }) {
   return (
     <header className="eq-barra">
       <div className="eq-wrap eq-nav">
         <button className="eq-marca-btn" onClick={() => onNav("home")} aria-label="Ir al inicio"><Marca /></button>
         <nav className="eq-nav-links" aria-label="Principal">
           <button className="eq-link" aria-current={actual === "quiz" ? "page" : undefined} onClick={() => onNav("quiz")}>Nueva prueba</button>
-          {!user.isGuest && <button className="eq-link" aria-current={actual === "history" ? "page" : undefined} onClick={() => onNav("history")}>Mis notas</button>}
+          <button className="eq-link" aria-current={actual === "history" ? "page" : undefined} onClick={() => onNav("history")}>Mis notas</button>
+          {perfil?.rol === "admin" && <button className="eq-link" aria-current={actual === "usuarios" ? "page" : undefined} onClick={() => onNav("usuarios")}>Usuarios{pendientes > 0 ? ` (${pendientes})` : ""}</button>}
         </nav>
         <div className="eq-usuario">
           {user.photo
@@ -187,7 +195,7 @@ function Home({ user, onNav }) {
   const mejor = notas.length ? Math.max(...notas) : null;
   const h = new Date().getHours();
   const saludo = h < 12 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches";
-  const nombre = user.isGuest ? "" : ", " + user.name.split(" ")[0];
+  const nombre = ", " + user.name.split(" ")[0];
 
   return (
     <main className="eq-wrap eq-pagina">
@@ -198,9 +206,7 @@ function Home({ user, onNav }) {
           <button className="eq-btn" onClick={() => onNav("quiz")}>Crear una prueba nueva</button>
         </div>
         <div className="eq-hoja eq-resumen" aria-label="Resumen de tus notas">
-          {user.isGuest ? (
-            <p className="eq-suave">Como invitado tus notas no se guardan. Entra con Google para llevar tu promedio.</p>
-          ) : resultados.length === 0 ? (
+          {resultados.length === 0 ? (
             <>
               <p className="eq-h3">Aún no tienes notas.</p>
               <p className="eq-suave">Cuando termines tu primera prueba, aquí verás tu promedio y tu mejor nota.</p>
@@ -215,7 +221,7 @@ function Home({ user, onNav }) {
         </div>
       </section>
 
-      {!user.isGuest && resultados.length > 0 && (
+      {resultados.length > 0 && (
         <section className="eq-seccion">
           <div className="eq-titulo-fila">
             <h2 className="eq-h2">Últimas pruebas</h2>
@@ -579,11 +585,99 @@ function History({ user, onNav }) {
   );
 }
 
+// ---------- Acceso: en revisión, rechazado, error ----------
+function PantallaAcceso({ user, perfil, error, onReintentar, onLogout }) {
+  const pendiente = perfil?.estado === "pendiente";
+  const titulo = error ? "No pudimos revisar tu acceso." : pendiente ? "Tu acceso está en revisión." : "No tienes acceso a EduQuiz.";
+  const texto = error
+    ? "Puede ser un problema de conexión. Intenta de nuevo en un momento."
+    : pendiente
+      ? `Le avisamos al administrador que ${user.email} quiere usar EduQuiz. Cuando apruebe tu cuenta, entra de nuevo o toca "Revisar de nuevo".`
+      : "El administrador no aprobó esta cuenta. Si crees que es un error, escríbele.";
+  return (
+    <div className="eq-app">
+      <header className="eq-wrap eq-nav"><Marca /><div className="eq-usuario"><button className="eq-link" onClick={onLogout}>Salir</button></div></header>
+      <main className="eq-wrap eq-pagina eq-acceso">
+        <h1 className="eq-h2">{titulo}</h1>
+        <p className="eq-lead">{texto}</p>
+        <div className="eq-acciones">
+          {(pendiente || error) && <button className="eq-btn" onClick={onReintentar}>Revisar de nuevo</button>}
+          {!pendiente && !error && <a className="eq-btn" href={`mailto:${CORREO_ADMIN}?subject=${encodeURIComponent("Acceso a EduQuiz")}&body=${encodeURIComponent(`Hola, quiero usar EduQuiz con la cuenta ${user.email}.`)}`}>Escribir al administrador</a>}
+          <button className="eq-btn eq-btn-sec" onClick={onLogout}>Entrar con otra cuenta</button>
+        </div>
+      </main>
+      <Pie />
+    </div>
+  );
+}
+
+const PESTANAS = [["pendiente", "Pendientes"], ["aprobado", "Aprobados"], ["rechazado", "Rechazados"]];
+
+function Usuarios({ user, onCambio, show }) {
+  const [lista, setLista] = useState(null);
+  const [pestana, setPestana] = useState("pendiente");
+  const [ocupado, setOcupado] = useState("");
+  const cargar = async () => {
+    try { const l = await listarUsuarios(); setLista(l); onCambio(l.filter(u => u.estado === "pendiente").length); }
+    catch { setLista([]); show("No se pudo cargar la lista de usuarios.", "err"); }
+  };
+  useEffect(() => { Promise.resolve().then(cargar); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambiar = async (u, estado) => {
+    setOcupado(u.id);
+    try { await cambiarEstado(u.id, estado, user.email); await cargar(); show(estado === "aprobado" ? `${u.nombre} ya puede usar EduQuiz.` : `${u.nombre} quedó sin acceso.`); }
+    catch { show("No se pudo guardar el cambio.", "err"); }
+    setOcupado("");
+  };
+  const filtrados = (lista || []).filter(u => u.estado === pestana);
+  return (
+    <main className="eq-wrap eq-pagina">
+      <div className="eq-titulo-fila">
+        <h1 className="eq-h2">Usuarios</h1>
+        <button className="eq-link" onClick={cargar}>Actualizar</button>
+      </div>
+      <div className="eq-pestanas" role="group" aria-label="Filtrar por estado">
+        {PESTANAS.map(([k, t]) => {
+          const n = (lista || []).filter(u => u.estado === k).length;
+          return <button key={k} className="eq-pestana" aria-pressed={pestana === k} onClick={() => setPestana(k)}>{t} ({n})</button>;
+        })}
+      </div>
+      {lista === null ? <p className="eq-lead">Cargando…</p> : filtrados.length === 0 ? (
+        <div className="eq-hoja eq-vacio"><p className="eq-suave">{pestana === "pendiente" ? "No hay solicitudes esperando." : "No hay usuarios en esta lista."}</p></div>
+      ) : (
+        <ul className="eq-lista">
+          {filtrados.map(u => {
+            const esAdmin = u.rol === "admin" || u.email === CORREO_ADMIN;
+            return (
+              <li key={u.id} className="eq-lista-fila eq-usuario-fila">
+                {u.foto ? <img src={u.foto} alt="" className="eq-avatar" referrerPolicy="no-referrer" /> : <span className="eq-avatar eq-avatar-letra" aria-hidden="true">{(u.nombre || "?").charAt(0).toUpperCase()}</span>}
+                <div className="eq-lista-texto">
+                  <p className="eq-lista-tema">{u.nombre}{esAdmin ? " · administrador" : ""}</p>
+                  <p className="eq-chico eq-suave">{u.email}{u.creadoEn?.toDate ? ` · pidió acceso el ${fmtFecha(u.creadoEn.toDate())}` : ""}</p>
+                </div>
+                {!esAdmin && (
+                  <div className="eq-usuario-acciones">
+                    {u.estado !== "aprobado" && <button className="eq-btn eq-btn-chico" disabled={ocupado === u.id} onClick={() => cambiar(u, "aprobado")}>{u.estado === "rechazado" ? "Restaurar" : "Aprobar"}</button>}
+                    {u.estado !== "rechazado" && <button className="eq-btn eq-btn-sec eq-btn-chico" disabled={ocupado === u.id} onClick={() => cambiar(u, "rechazado")}>{u.estado === "aprobado" ? "Quitar acceso" : "Rechazar"}</button>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="eq-chico eq-suave eq-nota-local">Solo las cuentas aprobadas pueden crear pruebas y usar la IA. Quitar el acceso bloquea a la persona al instante.</p>
+    </main>
+  );
+}
+
 // ---------- App ----------
-const SCREEN = { AUTH: 0, HOME: 1, QUIZ_INPUT: 2, QUIZ_LOADING: 3, QUIZ_ACTIVE: 4, RESULTS: 5, HISTORY: 6 };
+const SCREEN = { AUTH: 0, HOME: 1, QUIZ_INPUT: 2, QUIZ_LOADING: 3, QUIZ_ACTIVE: 4, RESULTS: 5, HISTORY: 6, USUARIOS: 7 };
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [perfil, setPerfil] = useState(null);
+  const [errorAcceso, setErrorAcceso] = useState(false);
+  const [pendientes, setPendientes] = useState(0);
   const [screen, setScreen] = useState(SCREEN.AUTH);
   const [loading, setLoading] = useState(true);
   const [quiz, setQuiz] = useState(null);
@@ -592,12 +686,15 @@ export default function App() {
   const { Toast, show } = useToast();
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, u => {
+    getRedirectResult(auth).catch(e => { if (e?.code) show("No se pudo entrar con Google. Intenta de nuevo.", "err"); });
+    const unsub = onAuthStateChanged(auth, async u => {
+      if (u?.isAnonymous) { await signOut(auth); return; } // el modo invitado ya no existe
       if (u) {
-        setUser(u.isAnonymous ? { name: "Invitado", email: "", photo: null, uid: u.uid, isGuest: true } : { name: u.displayName || "Usuario", email: u.email, photo: u.photoURL, uid: u.uid, isGuest: false });
+        setUser({ name: u.displayName || "Usuario", email: u.email, photo: u.photoURL, uid: u.uid });
+        await revisarAcceso(u);
         setScreen(s => (s === SCREEN.AUTH ? SCREEN.HOME : s));
       } else {
-        setUser(null);
+        setUser(null); setPerfil(null);
         setScreen(SCREEN.AUTH);
       }
       setLoading(false);
@@ -605,12 +702,21 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  const handleLogin = u => { setUser(u); setScreen(SCREEN.HOME); };
-  const handleLogout = async () => { await signOut(auth); setUser(null); setScreen(SCREEN.AUTH); };
+  async function revisarAcceso(u = auth.currentUser) {
+    if (!u) return;
+    setErrorAcceso(false);
+    try {
+      const p = await obtenerPerfil(u);
+      setPerfil(p);
+      if (p.rol === "admin") listarUsuarios().then(l => setPendientes(l.filter(x => x.estado === "pendiente").length)).catch(() => {});
+    } catch { setPerfil(null); setErrorAcceso(true); }
+  }
+  const handleLogout = async () => { await signOut(auth); setUser(null); setPerfil(null); setScreen(SCREEN.AUTH); };
   const nav = p => {
     if (p === "home") setScreen(SCREEN.HOME);
     else if (p === "quiz") setScreen(SCREEN.QUIZ_INPUT);
     else if (p === "history") setScreen(SCREEN.HISTORY);
+    else if (p === "usuarios") setScreen(SCREEN.USUARIOS);
     window.scrollTo({ top: 0 });
   };
 
@@ -631,9 +737,7 @@ export default function App() {
   const handleFinish = ({ feedback }) => {
     const puntos = calcularPuntos(quiz, feedback);
     setResult({ feedback, puntos });
-    if (!user.isGuest) {
-      addResultForUser(user.uid, { ts: Date.now(), topic, pct: Math.round((puntos / quiz.length) * 100), correct: Math.round(puntos * 10) / 10, total: quiz.length });
-    }
+    addResultForUser(user.uid, { ts: Date.now(), topic, pct: Math.round((puntos / quiz.length) * 100), correct: Math.round(puntos * 10) / 10, total: quiz.length });
     setScreen(SCREEN.RESULTS);
     window.scrollTo({ top: 0 });
   };
@@ -642,20 +746,24 @@ export default function App() {
 
   if (loading) return <div className="eq-cargando-app"><Marca /></div>;
 
-  const actual = screen === SCREEN.HISTORY ? "history" : [SCREEN.QUIZ_INPUT, SCREEN.QUIZ_LOADING, SCREEN.QUIZ_ACTIVE, SCREEN.RESULTS].includes(screen) ? "quiz" : "home";
+  const actual = screen === SCREEN.USUARIOS ? "usuarios" : screen === SCREEN.HISTORY ? "history" : [SCREEN.QUIZ_INPUT, SCREEN.QUIZ_LOADING, SCREEN.QUIZ_ACTIVE, SCREEN.RESULTS].includes(screen) ? "quiz" : "home";
 
   return (
     <>
-      {screen === SCREEN.AUTH && <Auth onLogin={handleLogin} />}
-      {user && screen !== SCREEN.AUTH && (
+      {screen === SCREEN.AUTH && <Auth />}
+      {user && screen !== SCREEN.AUTH && (errorAcceso || perfil?.estado !== "aprobado") && (
+        <PantallaAcceso user={user} perfil={perfil} error={errorAcceso} onReintentar={() => revisarAcceso()} onLogout={handleLogout} />
+      )}
+      {user && screen !== SCREEN.AUTH && !errorAcceso && perfil?.estado === "aprobado" && (
         <div className="eq-app">
-          <Barra user={user} onNav={nav} onLogout={handleLogout} actual={actual} />
+          <Barra user={user} perfil={perfil} pendientes={pendientes} onNav={nav} onLogout={handleLogout} actual={actual} />
           {screen === SCREEN.HOME && <Home user={user} onNav={nav} />}
           {screen === SCREEN.QUIZ_INPUT && <QuizInput onGenerate={handleGenerate} />}
           {screen === SCREEN.QUIZ_LOADING && <Loading />}
           {screen === SCREEN.QUIZ_ACTIVE && quiz && <Quiz quiz={quiz} onFinish={handleFinish} onRestart={resetQuiz} show={show} />}
           {screen === SCREEN.RESULTS && quiz && result && <Results quiz={quiz} result={result} onRestart={resetQuiz} onHome={() => nav("home")} />}
           {screen === SCREEN.HISTORY && <History user={user} onNav={nav} />}
+          {screen === SCREEN.USUARIOS && perfil?.rol === "admin" && <Usuarios user={user} onCambio={setPendientes} show={show} />}
           <Pie />
         </div>
       )}

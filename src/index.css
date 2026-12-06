@@ -121,6 +121,8 @@ img { max-width: 100%; }
 .eq-entrada { min-height: 100dvh; display: flex; flex-direction: column; }
 .eq-entrada-grid { flex: 1; display: grid; gap: 56px; align-items: center; padding-block: 40px 96px; }
 @media (min-width: 960px) { .eq-entrada-grid { grid-template-columns: 1.15fr 0.85fr; gap: 80px; padding-block: 64px 128px; } }
+.eq-aviso-app { margin-top: 32px; background: var(--aviso-suave); color: var(--aviso); padding: 16px 20px; font-size: 16px; }
+.eq-aviso-app .eq-link { color: var(--aviso); font-size: 16px; }
 .eq-entrada-texto .eq-chico { margin-top: 20px; max-width: 34em; }
 .eq-muestra { background: var(--hoja); padding: 28px; display: flex; flex-direction: column; gap: 20px; }
 @media (min-width: 720px) { .eq-muestra { padding: 40px; } }
@@ -207,6 +209,23 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-etiqueta-area + .eq-area { margin-top: 8px; }
 .eq-link-chico { font-size: 15px; min-height: 0; padding: 0; }
 
+/* ---------- Acceso y usuarios ---------- */
+.eq-acceso { max-width: 880px; }
+.eq-pestanas { display: inline-flex; flex-wrap: wrap; gap: 4px; background: var(--tono); border-radius: var(--radio); padding: 4px; margin-bottom: 24px; }
+.eq-pestana { min-height: 44px; padding: 8px 20px; border: 0; border-radius: var(--radio); background: transparent; font-weight: 600; font-size: 16px; cursor: pointer; }
+.eq-pestana[aria-pressed="true"] { background: var(--tinta); color: #fff; }
+.eq-usuario-fila .eq-avatar { display: inline-flex; flex: none; width: 44px; height: 44px; }
+.eq-usuario-acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.eq-usuario-acciones .eq-btn { margin-top: 0; }
+.eq-btn-chico { min-height: 44px; padding: 8px 18px; font-size: 16px; }
+.eq-vacio { min-height: 120px; display: flex; align-items: center; }
+@media (max-width: 560px) {
+  .eq-usuario-fila { flex-wrap: wrap; }
+  .eq-usuario-acciones { width: 100%; justify-content: flex-start; }
+  .eq-pestanas { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; border-radius: 28px; }
+  .eq-pestana { padding: 8px 6px; font-size: 14px; }
+}
+
 /* ---------- Cargando ---------- */
 .eq-cargando { max-width: 760px; }
 .eq-barra-carga { margin-top: 48px; height: 8px; background: var(--tono); overflow: hidden; position: relative; }
@@ -259,7 +278,8 @@ button.eq-op:hover:not(:disabled) { background: var(--tono); }
 .eq-pie p + p { margin-top: 16px; font-size: 15px; }
 
 /* ---------- Aviso flotante ---------- */
-.eq-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: calc(100% - 40px); background: var(--tinta); color: #fff; padding: 14px 20px; font-size: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.25); animation: eq-sube 220ms ease both; }
+.eq-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: calc(100% - 40px); background: var(--tinta); color: #fff; padding: 14px 20px; font-size: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.25); animation: eq-toast 220ms ease both; }
+@keyframes eq-toast { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .eq-toast-err { background: var(--rojo-oscuro); }
 
 /* ---------- Movimiento ---------- */
